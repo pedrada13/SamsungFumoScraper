@@ -1,0 +1,61 @@
+@page "/how-it-works"
+
+<PageTitle>Como funciona — SamsungFumoScraper</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Large" Class="mt-6">
+    <MudText Typo="Typo.h4" Class="font-weight-bold mb-4">Como funciona o Samsung FUMO / FotaAgent</MudText>
+
+    <MudStack Spacing="4">
+        <MudPaper Elevation="1" Outlined="true" Class="pa-5">
+            <MudText Typo="Typo.h6" Class="font-weight-bold mb-2">1. Por que baixar apenas o delta OTA?</MudText>
+            <MudText Typo="Typo.body1">
+                O firmware completo para Odin (<code>BL</code>, <code>AP</code>, <code>CP</code>, <code>CSC</code>, <code>HOME_CSC</code>) costuma pesar entre <b>8 GB e 12 GB</b> mesmo para um simples patch de segurança mensal.
+                Já o pacote oficial <b>OTA delta</b> (arquivo <code>.bin</code>) contém apenas as diferenças entre a sua build atual e a próxima build — geralmente entre <b>250 MB e 600 MB</b> em patches mensais (ou 1–3,5 GB em grandes atualizações da One UI).
+            </MudText>
+        </MudPaper>
+
+        <MudPaper Elevation="1" Outlined="true" Class="pa-5">
+            <MudText Typo="Typo.h6" Class="font-weight-bold mb-2">2. Fluxo do protocolo emulado (FotaAgent / com.wssyncmldm)</MudText>
+            <ol class="pl-5 mb-0" style="line-height: 1.8;">
+                <li><b>Polling público (<code>version.xml</code>):</b> consulta opcional em <code>fota-cloud-dn.ospserver.net/firmware/&lt;CSC&gt;/&lt;MODELO&gt;/version.xml</code> para listar a última versão, versão do Android, saltos (<code>rcount</code>) e tamanho estimado (<code>fwsize</code>).</li>
+                <li><b>Registro OSP (<code>FumoDeviceVO</code>):</b> envia os metadados do aparelho para <code>www.ospserver.net/device/fumo/device/</code> assinado com OAuth 1.0 (<code>HmacSHA1</code>) e cabeçalhos compatíveis com o <code>FotaAgent</code>.</li>
+                <li><b>Sessão OMA-DM 1.2 (SyncML WBXML):</b> negocia com <code>dms.ospserver.net/v1/device/magicsync/mdm</code> usando autenticação MD5 challenge-response (<code>syncml:auth-md5</code>), informando <code>./DevInfo/*</code> e <code>./DevDetail/FwV</code> (no formato <code>AP/CSC/CP</code>).</li>
+                <li><b>Download Descriptor XML:</b> recebe o nó <code>./FUMO/DownloadAndUpdate/PkgURL</code> e baixa o manifesto <code>application/vnd.oma.dd+xml</code> contendo tamanho em 64 bits, MD5, changelog, patch de segurança e a URL assinada (<code>objectURI</code>).</li>
+                <li><b>Download direto da CDN oficial:</b> baixa o <code>.bin</code> diretamente de <code>fota-secure-dn.ospserver.net</code> usando o <code>User-Agent</code> esperado pela Samsung (<code>samsung &lt;MODELO&gt; SyncML DM Client</code>).</li>
+            </ol>
+        </MudPaper>
+
+        <MudPaper Elevation="1" Outlined="true" Class="pa-5">
+            <MudText Typo="Typo.h6" Class="font-weight-bold mb-2">3. O que significa HTTP 406 / FUD_3062 (SAK)?</MudText>
+            <MudText Typo="Typo.body1" Class="mb-2">
+                Nos modelos Galaxy mais recentes, a Samsung adicionou exigência de atestação por hardware chamada <b>SAK (Samsung Attestation Key)</b> na etapa de registro (<code>HTTP 406</code> com código <code>FUD_3062</code>: <i>"Requested model has to certify using SAK"</i>).
+            </MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary">
+                Quando esse código aparece, esta ferramenta não interrompe o processo imediatamente: ela registra o aviso e continua para a sessão SyncML DM usando os dados legítimos do seu próprio aparelho. Se o dispositivo já estiver previamente registrado nos servidores da Samsung (como acontece com aparelhos de uso real), a sessão SyncML ainda pode concluir e retornar o link delta. No modo avançado também há campos opcionais para <code>AppCert</code>, <code>SakCert</code> e <code>RootCert</code>.
+            </MudText>
+        </MudPaper>
+
+        <MudPaper Elevation="1" Outlined="true" Class="pa-5">
+            <MudText Typo="Typo.h6" Class="font-weight-bold mb-2">4. Onde encontrar os dados do meu Galaxy</MudText>
+            <ul class="pl-5 mb-0" style="line-height: 1.8;">
+                <li><b>Modelo:</b> Ajustes → Sobre o telefone → Nome do modelo (ex: <code>SM-S711B</code>, <code>SM-S928B</code>).</li>
+                <li><b>CSC (Região):</b> Ajustes → Sobre o telefone → Informações do software → Versão do software da operadora (ex: <code>ZTO</code>, <code>EUX</code>, <code>INS</code>).</li>
+                <li><b>Firmware Atual (<code>AP/CSC/CP</code>):</b> disque <code>*#1234#</code> no discador Samsung para ver exatamente os códigos AP, CSC e CP.</li>
+                <li><b>IMEI:</b> disque <code>*#06#</code> (para smartphones). Tablets Wi-Fi costumam usar <code>SN:&lt;serial&gt;</code>.</li>
+                <li><b>Número de Série:</b> Ajustes → Sobre o telefone → Número de série.</li>
+            </ul>
+        </MudPaper>
+
+        <MudPaper Elevation="1" Outlined="true" Class="pa-5">
+            <MudText Typo="Typo.h6" Class="font-weight-bold mb-2">5. Diferença entre aparelhos A-only e A/B (Seamless Updates)</MudText>
+            <ul class="pl-5 mb-0" style="line-height: 1.8;">
+                <li><b>Aparelhos A-only (tradicionais):</b> o arquivo <code>.bin</code> baixado geralmente é um ZIP padrão de recovery — basta renomeá-lo para <code>update.zip</code> e aplicar via <code>adb sideload update.zip</code> no Recovery stock.</li>
+                <li><b>Aparelhos A/B recentes (One UI 7+ / 8+):</b> alguns modelos usam atualizações seamless com <code>payload.bin</code> criptografado; nesses casos, o recovery padrão não faz sideload tradicional e o pacote precisa ser aplicado pelo fluxo compatível com o modelo.</li>
+            </ul>
+        </MudPaper>
+
+        <MudAlert Severity="Severity.Success" Variant="Variant.Outlined">
+            <b>Privacidade:</b> Esta versão roda 100% localmente no seu computador (ASP.NET Core Blazor Server em <code>localhost</code>). Nenhum proxy CORS de terceiros é utilizado — seu IMEI, número de série e requisições vão apenas do seu computador diretamente para os servidores oficiais da Samsung.
+        </MudAlert>
+    </MudStack>
+</MudContainer>

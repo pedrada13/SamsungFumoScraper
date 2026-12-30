@@ -1,0 +1,478 @@
+@using System.Text.Json
+@inject FumoScraperService ScraperService
+@inject IJSRuntime JsRuntime
+@inject ISnackbar Snackbar
+
+<MudStack Spacing="4">
+    @if (_validationErrors.Count > 0)
+    {
+        <MudAlert Severity="Severity.Error" Variant="Variant.Outlined">
+            <MudText Typo="Typo.subtitle2" Class="font-weight-bold mb-1">Verifique os campos antes de continuar:</MudText>
+            <ul class="pl-4 mb-0">
+                @foreach (var err in _validationErrors)
+                {
+                    <li>@err</li>
+                }
+            </ul>
+        </MudAlert>
+    }
+
+    <MudPaper Elevation="0" Outlined="true" Class="pa-4">
+        <MudText Typo="Typo.subtitle1" Class="font-weight-bold mb-3">1. Dispositivo e Região</MudText>
+        <MudGrid Spacing="2">
+            <MudItem xs="12" sm="5" md="4">
+                <MudTextField T="string"
+                              @bind-Value="Model.Model"
+                              Label="Modelo"
+                              Placeholder="@ModelPlaceholder"
+                              HelperText="Ex: SM-S711B, SM-S928B, SM-X710"
+                              Variant="Variant.Outlined"
+                              Immediate="true"
+                              Required="true" />
+            </MudItem>
+            <MudItem xs="12" sm="4" md="3">
+                <MudTextField T="string"
+                              @bind-Value="Model.CustomerCode"
+                              Label="CSC / Região"
+                              Placeholder="ZTO"
+                              HelperText="3 letras (ZTO, EUX, INS, XAA, KOO...)"
+                              Variant="Variant.Outlined"
+                              Immediate="true"
+                              MaxLength="5"
+                              Required="true" />
+            </MudItem>
+            <MudItem xs="12" sm="3" md="5" Class="d-flex align-start pt-sm-3">
+                <MudButton Variant="Variant.Outlined"
+                           Color="Color.Secondary"
+                           StartIcon="@Icons.Material.Rounded.CloudDownload"
+                           Disabled="_loadingVersions || string.IsNullOrWhiteSpace(Model.Model) || string.IsNullOrWhiteSpace(Model.CustomerCode)"
+                           OnClick="FetchVersionXmlAsync"
+                           Class="mt-sm-1">
+                    @if (_loadingVersions)
+                    {
+                        <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" />
+                        <span>Consultando...</span>
+                    }
+                    else
+                    {
+                        <span>Consultar versões FOTA (version.xml)</span>
+                    }
+                </MudButton>
+            </MudItem>
+        </MudGrid>
+
+        @if (!string.IsNullOrWhiteSpace(_versionError))
+        {
+            <MudAlert Severity="Severity.Warning" Variant="Variant.Text" Class="mt-2">
+                @_versionError
+            </MudAlert>
+        }
+
+        @if (_versionInfo != null)
+        {
+            <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Class="mt-3">
+                <MudStack Spacing="1">
+                    <MudText Typo="Typo.body2">
+                        <b>Última versão pública (@_versionInfo.Model / @_versionInfo.CustomerCode):</b>
+                        <span class="fumo-mono ml-1">@(_versionInfo.LatestVersion ?? "N/A")</span>
+                        @if (!string.IsNullOrWhiteSpace(_versionInfo.LatestOsVersion))
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Filled" Class="ml-2">
+                                Android @_versionInfo.LatestOsVersion
+                            </MudChip>
+                        }
+                    </MudText>
+                    <MudText Typo="Typo.caption">
+                        @_versionInfo.UpgradePaths.Count caminho(s) de upgrade listado(s). Os pacotes com 1 salto (rcount=1) geralmente são deltas mensais menores.
+                    </MudText>
+                </MudStack>
+            </MudAlert>
+
+            @if (_versionInfo.UpgradePaths.Count > 0)
+            {
+                <MudSelect T="string"
+                           Label="Selecionar firmware atual com caminho OTA disponível (opcional)"
+                           Value="_selectedUpgradeFirmware"
+                           ValueChanged="OnSelectUpgradeFirmware"
+                           Variant="Variant.Outlined"
+                           Dense="true"
+                           Clearable="true"
+                           Class="mt-3">
+                    @foreach (var entry in _versionInfo.UpgradePaths)
+                    {
+                        <MudSelectItem T="string" Value="@entry.FirmwareVersion">
+                            @entry.FirmwareVersion
+                            @if (entry.RebootCount.HasValue)
+                            {
+                                <span class="ml-2">(@entry.RebootCount.Value salto(s)@(entry.FirmwareSize.HasValue ? $" · {DeviceUtils.FormatBytes(entry.FirmwareSize.Value)}" : ""))</span>
+                            }
+                        </MudSelectItem>
+                    }
+                </MudSelect>
+            }
+        }
+    </MudPaper>
+
+    <MudPaper Elevation="0" Outlined="true" Class="pa-4">
+        <MudText Typo="Typo.subtitle1" Class="font-weight-bold mb-3">2. Identificação do Aparelho e Firmware Atual</MudText>
+        <MudGrid Spacing="2">
+            <MudItem xs="12" md="6">
+                <MudTextField T="string"
+                              @bind-Value="Model.DeviceId"
+                              Label="@DeviceIdLabel"
+                              Placeholder="@DeviceIdPlaceholder"
+                              HelperText="@DeviceIdHelperText"
+                              Variant="Variant.Outlined"
+                              Immediate="true"
+                              Required="true" />
+                @if (Mode == PresetModes.AndroidPhone && !string.IsNullOrWhiteSpace(Model.DeviceId))
+                {
+                    var isValidLuhn = DeviceUtils.IsValidImeiLuhn(Model.DeviceId);
+                    <MudText Typo="Typo.caption" Color="@(isValidLuhn ? Color.Success : Color.Warning)" Class="mt-1">
+                        @(isValidLuhn
+                            ? "✓ IMEI válido (15 dígitos + dígito verificador Luhn)."
+                            : "⚠ Não passou na validação Luhn de 15 dígitos (pode ainda ser aceito se usar prefixo SN:/TWID:).")
+                    </MudText>
+                }
+            </MudItem>
+
+            <MudItem xs="12" md="6">
+                <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Start">
+                    <MudTextField T="string"
+                                  @bind-Value="Model.SerialNumber"
+                                  Label="Número de Série (Serial Number)"
+                                  Placeholder="Ex: R5CR1234ABC"
+                                  HelperText="@SerialHelperText"
+                                  Variant="Variant.Outlined"
+                                  Immediate="true"
+                                  Style="flex: 1;" />
+                    @if (Mode == PresetModes.GalaxyBuds)
+                    {
+                        <MudTooltip Text="Gerar ID e Serial aleatórios (útil apenas para Galaxy Buds)">
+                            <MudIconButton Icon="@Icons.Material.Rounded.Casino"
+                                           Color="Color.Secondary"
+                                           Variant="Variant.Outlined"
+                                           OnClick="GenerateBudsIdentifiers"
+                                           Class="mt-1" />
+                        </MudTooltip>
+                    }
+                </MudStack>
+            </MudItem>
+
+            <MudItem xs="12">
+                <MudTextField T="string"
+                              @bind-Value="Model.FirmwareVersion"
+                              Label="Firmware Atual (AP/CSC/CP)"
+                              Placeholder="Ex: S711BXXSJGZI6/S711BOWOJGZI6/S711BXXSJGZI6"
+                              HelperText="Ordem oficial Samsung: AP / CSC / CP (encontrado em Ajustes → Sobre o telefone → Informações do software ou discando *#1234#). Se vazio, o cliente tenta usar o primeiro caminho rcount=1 do version.xml."
+                              Variant="Variant.Outlined"
+                              Immediate="true" />
+            </MudItem>
+        </MudGrid>
+    </MudPaper>
+
+    <MudExpansionPanels Elevation="0" Outlined="true">
+        <MudExpansionPanel Text="3. Configurações do FotaAgent (OMA-DM / Registro OSP / SAK)"
+                           Expanded="@(Mode == PresetModes.Advanced)">
+            <MudGrid Spacing="2">
+                <MudItem xs="12" sm="6" md="3">
+                    <MudTextField T="string" @bind-Value="Model.FotaClientVersion" Label="FotaClientVer" Variant="Variant.Outlined" HelperText="Padrão Android: 4.5.18" />
+                </MudItem>
+                <MudItem xs="6" sm="3" md="2">
+                    <MudTextField T="string" @bind-Value="Model.Mcc" Label="MCC" Variant="Variant.Outlined" HelperText="BR=724, DE=262" />
+                </MudItem>
+                <MudItem xs="6" sm="3" md="2">
+                    <MudTextField T="string" @bind-Value="Model.Mnc" Label="MNC" Variant="Variant.Outlined" HelperText="Claro=05, Vivo=10, TIM=02" />
+                </MudItem>
+                <MudItem xs="6" sm="6" md="2">
+                    <MudTextField T="string" @bind-Value="Model.TelephonyMcc" Label="Telephony MCC" Variant="Variant.Outlined" HelperText="Opcional (padrão=MCC)" />
+                </MudItem>
+                <MudItem xs="6" sm="6" md="3">
+                    <MudTextField T="string" @bind-Value="Model.TelephonyMnc" Label="Telephony MNC" Variant="Variant.Outlined" HelperText="Opcional (padrão=MNC)" />
+                </MudItem>
+
+                <MudItem xs="12" sm="4" md="3">
+                    <MudSelect T="string" @bind-Value="Model.DeviceTypeCode" Label="Tipo de Dispositivo" Variant="Variant.Outlined">
+                        <MudSelectItem T="string" Value="@("PHONE DEVICE")">PHONE DEVICE</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("TABLET DEVICE")">TABLET DEVICE</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("WEARABLE DEVICE")">WEARABLE DEVICE</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" sm="4" md="3">
+                    <MudSelect T="string" @bind-Value="Model.DevNetworkConnType" Label="Conexão (DevNetworkConnType)" Variant="Variant.Outlined">
+                        <MudSelectItem T="string" Value="@("WIFI")">WIFI</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("MOBILE")">MOBILE</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="6" sm="4" md="3">
+                    <MudTextField T="string" @bind-Value="Model.LanguageCode" Label="Idioma (Lang)" Variant="Variant.Outlined" HelperText="Ex: en-US, pt-BR" />
+                </MudItem>
+                <MudItem xs="6" sm="4" md="3">
+                    <MudTextField T="string" @bind-Value="Model.ModemZeroBilling" Label="ModemZeroBilling" Variant="Variant.Outlined" HelperText="Padrão: 1" />
+                </MudItem>
+
+                <MudItem xs="12" sm="4" md="4">
+                    <MudSwitch T="bool" @bind-Value="Model.WifiOnly" Color="Color.Primary" Label="Wi-Fi Only (omite SIMCardMcc/Mnc)" />
+                </MudItem>
+                <MudItem xs="6" sm="4" md="4">
+                    <MudSwitch T="bool" @bind-Value="Model.InitialUpdate" Color="Color.Primary" Label="InitialUpdate (envia = 1)" />
+                </MudItem>
+                <MudItem xs="6" sm="4" md="4">
+                    <MudSwitch T="bool" @bind-Value="Model.LduFlag" Color="Color.Primary" Label="LduFlag (Live Demo Unit)" />
+                </MudItem>
+
+                <MudItem xs="6" sm="4" md="3">
+                    <MudTextField T="string" @bind-Value="Model.CountryIsoCode" Label="CountryISOCode" Variant="Variant.Outlined" HelperText="Ex: BR, DE (opcional)" />
+                </MudItem>
+                <MudItem xs="6" sm="4" md="3">
+                    <MudTextField T="string" @bind-Value="Model.AidCode" Label="AidCode (TSS 2.0)" Variant="Variant.Outlined" HelperText="Opcional" />
+                </MudItem>
+                <MudItem xs="6" sm="4" md="3">
+                    <MudTextField T="string" @bind-Value="Model.CorpId" Label="CorpID" Variant="Variant.Outlined" HelperText="Opcional" />
+                </MudItem>
+                <MudItem xs="6" sm="4" md="3">
+                    <MudTextField T="string" @bind-Value="Model.CarrierId" Label="CarrierID" Variant="Variant.Outlined" HelperText="Opcional" />
+                </MudItem>
+
+                <MudItem xs="6" sm="4" md="3">
+                    <MudTextField T="string" @bind-Value="Model.EeFlag" Label="EeFlag" Variant="Variant.Outlined" HelperText="Opcional" />
+                </MudItem>
+                <MudItem xs="6" sm="4" md="3">
+                    <MudTextField T="string" @bind-Value="Model.PpVersion" Label="PpVersion" Variant="Variant.Outlined" HelperText="Opcional" />
+                </MudItem>
+                <MudItem xs="6" sm="4" md="3">
+                    <MudTextField T="string" @bind-Value="Model.UniqueNumber" Label="UniqueNumber" Variant="Variant.Outlined" HelperText="Opcional" />
+                </MudItem>
+                <MudItem xs="6" sm="4" md="3">
+                    <MudTextField T="string" @bind-Value="Model.TermsVersion" Label="TermsVersion" Variant="Variant.Outlined" HelperText="Padrão: 3.0" />
+                </MudItem>
+
+                <MudItem xs="12">
+                    <MudDivider Class="my-2" />
+                    <MudText Typo="Typo.subtitle2" Class="font-weight-bold mb-2">Registro OSP, SyncML e Atestação SAK</MudText>
+                </MudItem>
+
+                <MudItem xs="12" sm="6" md="4">
+                    <MudSwitch T="bool" @bind-Value="Model.SkipRegistration" Color="Color.Secondary" Label="Pular registro OSP (já registrado)" />
+                </MudItem>
+                <MudItem xs="12" sm="6" md="4">
+                    <MudSelect T="int" @bind-Value="Model.AlertInitType" Label="Tipo de Alert FUMO" Variant="Variant.Outlined">
+                        <MudSelectItem T="int" Value="3">3 — DeviceInitiated (padrão FotaAgent)</MudSelectItem>
+                        <MudSelectItem T="int" Value="1">1 — UserInitiated (manual)</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" sm="6" md="4">
+                    <MudSelect T="string" @bind-Value="Model.AuthenticateType" Label="AuthenticateType (OSP)" Variant="Variant.Outlined">
+                        <MudSelectItem T="string" Value="@("0")">0 — Padrão (sem SAK)</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("1")">1 — Certificado SAK (opcional)</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+
+                @if (Model.AuthenticateType == "1")
+                {
+                    <MudItem xs="12" md="4">
+                        <MudTextField T="string" @bind-Value="Model.AppCert" Label="AppCert (Base64)" Lines="3" Variant="Variant.Outlined" />
+                    </MudItem>
+                    <MudItem xs="12" md="4">
+                        <MudTextField T="string" @bind-Value="Model.SakCert" Label="SakCert (Base64)" Lines="3" Variant="Variant.Outlined" />
+                    </MudItem>
+                    <MudItem xs="12" md="4">
+                        <MudTextField T="string" @bind-Value="Model.RootCert" Label="RootCert (Base64)" Lines="3" Variant="Variant.Outlined" />
+                    </MudItem>
+                }
+
+                <MudItem xs="12" md="6">
+                    <MudTextField T="string" @bind-Value="Model.RegisterUrl" Label="RegisterUrl (OSP)" Variant="Variant.Outlined" />
+                </MudItem>
+                <MudItem xs="12" md="6">
+                    <MudTextField T="string" @bind-Value="Model.DmServerUrl" Label="DmServerUrl (SyncML DM)" Variant="Variant.Outlined" />
+                </MudItem>
+                <MudItem xs="12">
+                    <MudSwitch T="bool" @bind-Value="Model.IncludeRawSyncMlTrace" Color="Color.Default" Label="Incluir rastreio detalhado de mensagens SyncML no log" />
+                </MudItem>
+            </MudGrid>
+        </MudExpansionPanel>
+    </MudExpansionPanels>
+
+    <MudPaper Elevation="0" Outlined="true" Class="pa-4">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap" Spacing="2">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                <MudCheckBox T="bool" @bind-Value="_rememberLocally" Color="Color.Primary" Label="Salvar campos localmente neste navegador (opcional)" />
+                <MudButton Variant="Variant.Text" Color="Color.Error" Size="Size.Small" OnClick="ClearSavedProfileAsync">
+                    Limpar dados salvos
+                </MudButton>
+            </MudStack>
+
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Primary"
+                       Size="Size.Large"
+                       StartIcon="@Icons.Material.Rounded.Search"
+                       OnClick="SubmitAsync">
+                Buscar Pacote OTA Delta
+            </MudButton>
+        </MudStack>
+    </MudPaper>
+</MudStack>
+
+@code {
+    private const string StorageKey = "samsung_fumo_scraper_profile_v2";
+
+    [Parameter] public PresetModes Mode { get; set; }
+    [Parameter] public DownloaderParamModel Model { get; set; } = new();
+    [Parameter] public EventCallback<DownloaderParamModel> OnSubmit { get; set; }
+
+    private List<string> _validationErrors = new();
+    private PollingVersionInfo? _versionInfo;
+    private string? _versionError;
+    private string? _selectedUpgradeFirmware;
+    private bool _loadingVersions;
+    private bool _rememberLocally;
+    private bool _loadedProfile;
+
+    private string DeviceIdLabel => Mode switch
+    {
+        PresetModes.GalaxyBuds => "Device ID / MAC (TWID:...)",
+        PresetModes.AndroidTabletWifi => "Device ID / Serial (SN:...)",
+        _ => "IMEI ou Device ID"
+    };
+
+    private string DeviceIdPlaceholder => Mode switch
+    {
+        PresetModes.GalaxyBuds => "TWID:64037F112233",
+        PresetModes.AndroidTabletWifi => "SN:R52W1234ABC",
+        _ => "351234567890123 (prefixo IMEI: adicionado automaticamente)"
+    };
+
+    private string DeviceIdHelperText => Mode switch
+    {
+        PresetModes.GalaxyBuds => "Use o formato TWID:<MAC sem dois pontos> ou clique no botão de dados para gerar um de teste.",
+        PresetModes.AndroidTabletWifi => "Tablets sem chip costumam usar SN:<serial> ou IMEI:000000000000000.",
+        _ => "Digite os 15 dígitos do IMEI do seu próprio aparelho (*#06#). Nada sai da sua máquina além da conexão direta com a Samsung."
+    };
+
+    private string SerialHelperText => Mode == PresetModes.GalaxyBuds
+        ? "Opcional para Buds (pode ser gerado aleatoriamente)."
+        : "Encontrado em Ajustes → Sobre o telefone → Número de série.";
+
+    private string ModelPlaceholder => Mode switch
+    {
+        PresetModes.AndroidTabletWifi => "SM-X710",
+        PresetModes.GalaxyBuds => "SM-R510",
+        _ => "SM-S711B"
+    };
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || _loadedProfile)
+        {
+            return;
+        }
+
+        _loadedProfile = true;
+        try
+        {
+            var json = await JsRuntime.InvokeAsync<string?>("fumoHelpers.loadProfile", StorageKey);
+            if (!string.IsNullOrWhiteSpace(json))
+            {
+                var saved = JsonSerializer.Deserialize<SavedProfile>(json);
+                if (saved != null)
+                {
+                    _rememberLocally = true;
+                    if (string.IsNullOrWhiteSpace(Model.Model)) Model.Model = saved.Model ?? string.Empty;
+                    if (string.IsNullOrWhiteSpace(Model.CustomerCode) || Model.CustomerCode == "ZTO") Model.CustomerCode = saved.CustomerCode ?? Model.CustomerCode;
+                    if (string.IsNullOrWhiteSpace(Model.DeviceId)) Model.DeviceId = saved.DeviceId ?? string.Empty;
+                    if (string.IsNullOrWhiteSpace(Model.SerialNumber)) Model.SerialNumber = saved.SerialNumber ?? string.Empty;
+                    if (string.IsNullOrWhiteSpace(Model.FirmwareVersion)) Model.FirmwareVersion = saved.FirmwareVersion ?? string.Empty;
+                    if (!string.IsNullOrWhiteSpace(saved.Mcc)) Model.Mcc = saved.Mcc;
+                    if (!string.IsNullOrWhiteSpace(saved.Mnc)) Model.Mnc = saved.Mnc;
+                    if (!string.IsNullOrWhiteSpace(saved.FotaClientVersion)) Model.FotaClientVersion = saved.FotaClientVersion;
+                    StateHasChanged();
+                }
+            }
+        }
+        catch
+        {
+            // Ignore malformed localStorage data
+        }
+    }
+
+    private async Task FetchVersionXmlAsync()
+    {
+        _loadingVersions = true;
+        _versionError = null;
+        _versionInfo = null;
+        _selectedUpgradeFirmware = null;
+
+        try
+        {
+            _versionInfo = await ScraperService.FetchVersionInfoAsync(Model.Model, Model.CustomerCode);
+            Snackbar.Add($"version.xml carregado: {_versionInfo.UpgradePaths.Count} caminho(s) de upgrade.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            _versionError = $"Erro ao consultar version.xml para {Model.Model.Trim().ToUpperInvariant()} ({Model.CustomerCode.Trim().ToUpperInvariant()}): {ex.Message}";
+        }
+        finally
+        {
+            _loadingVersions = false;
+        }
+    }
+
+    private void OnSelectUpgradeFirmware(string? value)
+    {
+        _selectedUpgradeFirmware = value;
+        if (!string.IsNullOrWhiteSpace(value))
+        {
+            Model.FirmwareVersion = value;
+        }
+    }
+
+    private void GenerateBudsIdentifiers()
+    {
+        Model.DeviceId = DeviceUtils.GenerateDeviceId();
+        Model.SerialNumber = DeviceUtils.GenerateSerialNumber();
+        Snackbar.Add("Identificadores de teste para Galaxy Buds gerados.", Severity.Info);
+    }
+
+    private async Task ClearSavedProfileAsync()
+    {
+        _rememberLocally = false;
+        await JsRuntime.InvokeVoidAsync("fumoHelpers.clearProfile", StorageKey);
+        Snackbar.Add("Dados salvos localmente foram removidos.", Severity.Info);
+    }
+
+    private async Task SubmitAsync()
+    {
+        _validationErrors = Model.Validate();
+        if (_validationErrors.Count > 0)
+        {
+            return;
+        }
+
+        if (_rememberLocally)
+        {
+            var payload = new SavedProfile(
+                Model.Model.Trim().ToUpperInvariant(),
+                Model.CustomerCode.Trim().ToUpperInvariant(),
+                Model.DeviceId.Trim(),
+                Model.SerialNumber.Trim(),
+                Model.FirmwareVersion.Trim(),
+                Model.Mcc.Trim(),
+                Model.Mnc.Trim(),
+                Model.FotaClientVersion.Trim());
+            await JsRuntime.InvokeVoidAsync("fumoHelpers.saveProfile", StorageKey, JsonSerializer.Serialize(payload));
+        }
+
+        await OnSubmit.InvokeAsync(Model.Clone());
+    }
+
+    private sealed record SavedProfile(
+        string? Model,
+        string? CustomerCode,
+        string? DeviceId,
+        string? SerialNumber,
+        string? FirmwareVersion,
+        string? Mcc,
+        string? Mnc,
+        string? FotaClientVersion);
+}
