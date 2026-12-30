@@ -1,0 +1,102 @@
+@page "/"
+@inject NavigationManager Navigation
+
+<PageTitle>SamsungFumoScraper — Downloader de Deltas OTA</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="mt-6">
+    @if (_state == PageState.Initial)
+    {
+        <MudStack Spacing="2" Class="mb-6">
+            <MudText Typo="Typo.h4" Class="font-weight-bold">Downloader de Atualizações OTA Delta</MudText>
+            <MudText Typo="Typo.body1" Color="Color.Secondary">
+                Emula localmente o agente <b>FotaAgent</b> (<span class="fumo-mono">com.wssyncmldm</span>) via OMA-DM 1.2 / FUMO para obter o link oficial do pacote delta (<code>.bin</code>) de atualizações mensais da Samsung — evitando baixar o firmware Odin completo de 8–12 GB.
+                <MudLink Href="/how-it-works">Saiba como funciona</MudLink> ou <MudLink Href="/versions">explore as versões FOTA públicas</MudLink>.
+            </MudText>
+        </MudStack>
+
+        <MudTabs Elevation="1" Rounded="true" Border="true" Outlined="true"
+                 ApplyEffectsToContainer="true" PanelClass="pa-5" Class="mb-6"
+                 ActivePanelIndex="_tabIndex" ActivePanelIndexChanged="OnTabChanged">
+            @foreach (var tab in _tabs)
+            {
+                <MudTabPanel Text="@tab.ToDisplayName()" Icon="@GetTabIcon(tab)">
+                    <DownloaderForm Mode="@tab" Model="@_formModel" OnSubmit="OnSubmitDownloaderForm" />
+                </MudTabPanel>
+            }
+        </MudTabs>
+    }
+    else if (_submittedModel != null)
+    {
+        <WorkerComponent Parameter="@_submittedModel" OnBack="OnBackToForm" />
+    }
+</MudContainer>
+
+@code {
+    private enum PageState
+    {
+        Initial,
+        Progress
+    }
+
+    [SupplyParameterFromQuery(Name = "model")] public string? QueryModel { get; set; }
+    [SupplyParameterFromQuery(Name = "csc")] public string? QueryCsc { get; set; }
+    [SupplyParameterFromQuery(Name = "firmware")] public string? QueryFirmware { get; set; }
+
+    private PageState _state = PageState.Initial;
+    private int _tabIndex;
+    private readonly List<PresetModes> _tabs = Enum.GetValues<PresetModes>().ToList();
+    private DownloaderParamModel _formModel = new();
+    private DownloaderParamModel? _submittedModel;
+
+    protected override void OnInitialized()
+    {
+        _formModel.ApplyPresetDefaults(PresetModes.AndroidPhone);
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (!string.IsNullOrWhiteSpace(QueryModel))
+        {
+            _formModel.Model = QueryModel.Trim().ToUpperInvariant();
+        }
+
+        if (!string.IsNullOrWhiteSpace(QueryCsc))
+        {
+            _formModel.CustomerCode = QueryCsc.Trim().ToUpperInvariant();
+        }
+
+        if (!string.IsNullOrWhiteSpace(QueryFirmware))
+        {
+            _formModel.FirmwareVersion = QueryFirmware.Trim();
+        }
+    }
+
+    private void OnTabChanged(int newIndex)
+    {
+        _tabIndex = newIndex;
+        if (newIndex >= 0 && newIndex < _tabs.Count)
+        {
+            _formModel.ApplyPresetDefaults(_tabs[newIndex]);
+        }
+    }
+
+    private void OnSubmitDownloaderForm(DownloaderParamModel submitted)
+    {
+        _submittedModel = submitted;
+        _state = PageState.Progress;
+    }
+
+    private void OnBackToForm()
+    {
+        _state = PageState.Initial;
+    }
+
+    private static string GetTabIcon(PresetModes mode) => mode switch
+    {
+        PresetModes.AndroidPhone => Icons.Material.Rounded.Smartphone,
+        PresetModes.AndroidTabletWifi => Icons.Material.Rounded.TabletAndroid,
+        PresetModes.GalaxyBuds => Icons.Material.Rounded.Headphones,
+        PresetModes.Advanced => Icons.Material.Rounded.Tune,
+        _ => Icons.Material.Rounded.Devices
+    };
+}

@@ -1,0 +1,78 @@
+@inherits LayoutComponentBase
+
+<MudThemeProvider @bind-IsDarkMode="_isDarkMode" Theme="_theme" />
+<MudPopoverProvider />
+<MudDialogProvider />
+<MudSnackbarProvider />
+
+<MudLayout>
+    <MudAppBar Elevation="1" Dense="false">
+        <MudIconButton Icon="@Icons.Material.Rounded.Menu" Color="Color.Inherit" Edge="Edge.Start" OnClick="ToggleDrawer" />
+        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="ml-1">
+            <MudIcon Icon="@Icons.Material.Rounded.SystemUpdate" />
+            <MudText Typo="Typo.h6" Class="font-weight-bold d-none d-sm-flex">Samsung FUMO Scraper</MudText>
+            <MudChip T="string" Size="Size.Small" Color="Color.Secondary" Variant="Variant.Filled" Class="d-none d-md-flex">
+                100% Local · OMA-DM
+            </MudChip>
+        </MudStack>
+        <MudSpacer />
+        <MudTooltip Text="Alternar tema claro/escuro">
+            <MudIconButton Icon="@(_isDarkMode ? Icons.Material.Rounded.LightMode : Icons.Material.Rounded.DarkMode)"
+                           Color="Color.Inherit"
+                           OnClick="ToggleDarkMode" />
+        </MudTooltip>
+        <MudTooltip Text="Repositório original (timschneeb/SamsungFumoScraper)">
+            <MudIconButton Icon="@Icons.Custom.Brands.GitHub"
+                           Color="Color.Inherit"
+                           Href="https://github.com/timschneeb/SamsungFumoScraper"
+                           Target="_blank" />
+        </MudTooltip>
+    </MudAppBar>
+
+    <MudDrawer @bind-Open="_drawerOpen" Elevation="2" ClipMode="DrawerClipMode.Always" Variant="DrawerVariant.Mini" OpenMiniOnHover="true">
+        <NavMenu />
+    </MudDrawer>
+
+    <MudMainContent Class="pb-12">
+        @Body
+    </MudMainContent>
+</MudLayout>
+
+@code {
+    private bool _drawerOpen = true;
+    private bool _isDarkMode = true;
+
+    private readonly MudTheme _theme = new()
+    {
+        PaletteLight = new PaletteLight
+        {
+            Primary = "#1428A0",
+            Secondary = "#0082C8",
+            AppbarBackground = "#1428A0",
+            Background = "#F5F7FB",
+            Surface = "#FFFFFF",
+            DrawerBackground = "#FFFFFF"
+        },
+        PaletteDark = new PaletteDark
+        {
+            Primary = "#6B8CFF",
+            Secondary = "#38BDF8",
+            AppbarBackground = "#0F172A",
+            Background = "#0B1120",
+            Surface = "#111A2E",
+            DrawerBackground = "#0F172A",
+            TextPrimary = "#E2E8F0",
+            TextSecondary = "#94A3B8"
+        },
+        Typography = new Typography
+        {
+            Default = new DefaultTypography
+            {
+                FontFamily = new[] { "Inter", "Roboto", "Helvetica", "Arial", "sans-serif" }
+            }
+        }
+    };
+
+    private void ToggleDrawer() => _drawerOpen = !_drawerOpen;
+    private void ToggleDarkMode() => _isDarkMode = !_isDarkMode;
+}

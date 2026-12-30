@@ -1,0 +1,352 @@
+@implements IDisposable
+@inject FumoScraperService ScraperService
+@inject IJSRuntime JsRuntime
+@inject ISnackbar Snackbar
+
+<MudStack Spacing="4">
+    <MudPaper Elevation="1" Outlined="true" Class="pa-5">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap" Spacing="2">
+            <MudStack Spacing="0">
+                <MudText Typo="Typo.h6" Class="font-weight-bold">
+                    Consulta FOTA: @Parameter.Model.ToUpperInvariant() (@Parameter.CustomerCode.ToUpperInvariant())
+                </MudText>
+                <MudText Typo="Typo.body2" Color="Color.Secondary">
+                    @(_isRunning ? _currentStepTitle : (_result?.Message ?? "Pronto"))
+                </MudText>
+            </MudStack>
+            <MudStack Row="true" Spacing="2">
+                @if (_isRunning)
+                {
+                    <MudButton Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Rounded.Cancel" OnClick="Cancel">
+                        Cancelar
+                    </MudButton>
+                }
+                else
+                {
+                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Rounded.ArrowBack" OnClick="GoBack">
+                        Nova Consulta / Editar
+                    </MudButton>
+                }
+            </MudStack>
+        </MudStack>
+
+        <MudProgressLinear Color="@(_isRunning ? Color.Primary : (_result?.Success == true ? Color.Success : Color.Error))"
+                           Indeterminate="@_isRunning"
+                           Value="@(_isRunning ? _currentStep * 20 : 100)"
+                           Class="my-4"
+                           Rounded="true" />
+
+        <MudGrid Spacing="1">
+            @for (var i = 1; i <= StepLabels.Length; i++)
+            {
+                var stepNum = i;
+                var label = StepLabels[i - 1];
+                var chipColor = GetStepColor(stepNum);
+                <MudItem xs="12" sm="6" md="4" lg="2">
+                    <MudChip T="string"
+                             Color="@chipColor"
+                             Variant="@(_currentStep == stepNum && _isRunning ? Variant.Filled : Variant.Outlined)"
+                             Size="Size.Small"
+                             Style="width: 100%; justify-content: flex-start;">
+                        @stepNum. @label
+                    </MudChip>
+                </MudItem>
+            }
+        </MudGrid>
+    </MudPaper>
+
+    @if (_result?.Registration?.Outcome == RegistrationOutcome.SakRequiredContinue)
+    {
+        <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+            <b>Aviso de Atestação SAK (HTTP 406 / FUD_3062):</b>
+            A Samsung exigiu certificação SAK para registrar este aparelho como novo. Mesmo assim, o fluxo continuou automaticamente para a sessão SyncML DM (dispositivos já registrados no servidor costumam responder normalmente).
+        </MudAlert>
+    }
+
+    @if (_result is { Success: true, Firmware: not null })
+    {
+        var fw = _result.Firmware;
+        var suggestedName = _pendingDownload?.FileName ?? FumoScraperService.BuildSuggestedFileName(Parameter.Model, _result.BaseFirmwareUsed, fw.Version?.RawVersion);
+        var curlCmd = $"curl -L -A \"samsung {Parameter.Model.Trim().ToUpperInvariant()} SyncML DM Client\" -o \"{suggestedName}\" \"{fw.Uri}\"";
+        var ariaCmd = $"aria2c -x 8 -s 8 --header=\"User-Agent: samsung {Parameter.Model.Trim().ToUpperInvariant()} SyncML DM Client\" -o \"{suggestedName}\" \"{fw.Uri}\"";
+
+        <MudPaper Elevation="2" Outlined="true" Class="pa-5">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-3">
+                <MudIcon Icon="@Icons.Material.Rounded.CheckCircle" Color="Color.Success" Size="Size.Large" />
+                <MudText Typo="Typo.h5" Class="font-weight-bold">Pacote OTA Delta Encontrado!</MudText>
+            </MudStack>
+
+            <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Class="mb-4">
+                <b>Atenção:</b> Links assinados da Samsung (`px-time` / `px-hash`) expiram rapidamente. Faça o download ou copie o link logo após a consulta.
+            </MudAlert>
+
+            <MudGrid Spacing="2" Class="mb-4">
+                <MudItem xs="12" md="6">
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">Firmware Base → Firmware Alvo (AP / CSC / CP)</MudText>
+                    <MudText Typo="Typo.body2" Class="fumo-mono font-weight-bold">
+                        @(_result.BaseFirmwareUsed ?? "N/A") → @(fw.Version?.RawVersion ?? "N/A")
+                    </MudText>
+                </MudItem>
+                <MudItem xs="6" md="2">
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">Tamanho</MudText>
+                    <MudText Typo="Typo.body1" Class="font-weight-bold">@DeviceUtils.FormatBytes(fw.Size)</MudText>
+                </MudItem>
+                <MudItem xs="6" md="2">
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">One UI</MudText>
+                    <MudText Typo="Typo.body1" Class="font-weight-bold">@(fw.OneUiVersion ?? "N/A")</MudText>
+                </MudItem>
+                <MudItem xs="12" md="2">
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">Patch de Segurança</MudText>
+                    <MudText Typo="Typo.body1" Class="font-weight-bold">@(fw.SecurityPatchVersion ?? "N/A")</MudText>
+                </MudItem>
+
+                @if (!string.IsNullOrWhiteSpace(fw.Md5))
+                {
+                    <MudItem xs="12" md="6">
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">Hash MD5</MudText>
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                            <MudText Typo="Typo.body2" Class="fumo-mono">@fw.Md5</MudText>
+                            <MudIconButton Icon="@Icons.Material.Rounded.ContentCopy" Size="Size.Small" OnClick="@(() => CopyAsync(fw.Md5!, "MD5"))" />
+                        </MudStack>
+                    </MudItem>
+                }
+                <MudItem xs="12" md="6">
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">Nome sugerido</MudText>
+                    <MudText Typo="Typo.body2" Class="fumo-mono">@suggestedName</MudText>
+                </MudItem>
+            </MudGrid>
+
+            <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="2" Class="mb-4">
+                @if (_pendingDownload != null)
+                {
+                    <MudButton Variant="Variant.Filled"
+                               Color="Color.Success"
+                               StartIcon="@Icons.Material.Rounded.Download"
+                               Href="@($"/api/download-ota/{_pendingDownload.Token}")"
+                               Target="_blank">
+                        Baixar OTA Delta (.bin)
+                    </MudButton>
+                }
+                <MudButton Variant="Variant.Outlined"
+                           Color="Color.Primary"
+                           StartIcon="@Icons.Material.Rounded.Link"
+                           OnClick="@(() => CopyAsync(fw.Uri, "URL direta"))">
+                    Copiar URL Direta
+                </MudButton>
+                <MudButton Variant="Variant.Outlined"
+                           Color="Color.Secondary"
+                           StartIcon="@Icons.Material.Rounded.Terminal"
+                           OnClick="@(() => CopyAsync(curlCmd, "comando curl"))">
+                    Copiar curl
+                </MudButton>
+                <MudButton Variant="Variant.Outlined"
+                           Color="Color.Default"
+                           StartIcon="@Icons.Material.Rounded.Bolt"
+                           OnClick="@(() => CopyAsync(ariaCmd, "comando aria2c"))">
+                    Copiar aria2c
+                </MudButton>
+            </MudStack>
+
+            <MudTextField T="string"
+                          Value="@fw.Uri"
+                          Label="URL assinada Samsung CDN (objectURI)"
+                          ReadOnly="true"
+                          Variant="Variant.Outlined"
+                          Lines="2"
+                          Class="mb-3 fumo-mono" />
+
+            @if (!string.IsNullOrWhiteSpace(fw.Description))
+            {
+                <MudText Typo="Typo.subtitle2" Class="font-weight-bold mb-2">Notas de Lançamento / Changelog</MudText>
+                <div class="fumo-changelog">@fw.Description</div>
+            }
+        </MudPaper>
+    }
+    else if (_result is { Success: false })
+    {
+        <MudAlert Severity="@(_result.Outcome == FumoOutcome.UpToDate_260 ? Severity.Info : Severity.Error)" Variant="Variant.Outlined">
+            <MudText Typo="Typo.subtitle2" Class="font-weight-bold">@FormatOutcomeTitle(_result.Outcome)</MudText>
+            <MudText Typo="Typo.body2">@_result.Message</MudText>
+            @if (_result.SvcState.HasValue)
+            {
+                <MudText Typo="Typo.caption" Class="mt-1">Código SvcState retornado pela Samsung: <b>@_result.SvcState.Value</b></MudText>
+            }
+        </MudAlert>
+    }
+
+    <MudPaper Elevation="0" Outlined="true" Class="pa-4">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap" Spacing="2" Class="mb-2">
+            <MudText Typo="Typo.subtitle1" Class="font-weight-bold">Log da Transação</MudText>
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                <MudSwitch T="bool" @bind-Value="_redactLogs" Color="Color.Primary" Label="Ocultar IMEI/Serial no log" />
+                <MudButton Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Rounded.ContentCopy" OnClick="CopyLogsAsync">
+                    Copiar Log
+                </MudButton>
+            </MudStack>
+        </MudStack>
+
+        <div id="fumo-log-box" class="fumo-log-console">
+            @if (_logs.Count == 0)
+            {
+                <span class="fumo-log-dbg">Aguardando início da transação...</span>
+            }
+            else
+            {
+                @foreach (var item in _logs)
+                {
+                    var text = _redactLogs ? Parameter.RedactSensitive(item.Message) : item.Message;
+                    <div class="fumo-log-line">
+                        <span class="fumo-log-time">[@item.Timestamp.ToLocalTime().ToString("HH:mm:ss")]</span>
+                        <span class="@GetSeverityClass(item.Severity)"> [@item.Severity] [@item.Stage]</span>
+                        <span> @text</span>
+                    </div>
+                }
+            }
+        </div>
+    </MudPaper>
+</MudStack>
+
+@code {
+    private static readonly string[] StepLabels =
+    {
+        "Firmware base",
+        "Registro OSP",
+        "Auth SyncML",
+        "PkgURL FUMO",
+        "Descriptor XML"
+    };
+
+    [Parameter] public DownloaderParamModel Parameter { get; set; } = new();
+    [Parameter] public EventCallback OnBack { get; set; }
+
+    private readonly List<TransactionLogItem> _logs = new();
+    private CancellationTokenSource? _cts;
+    private FumoWorkflowResult? _result;
+    private PendingOtaDownload? _pendingDownload;
+    private bool _isRunning = true;
+    private int _currentStep = 1;
+    private string _currentStepTitle = "Iniciando consulta...";
+    private bool _redactLogs = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _cts = new CancellationTokenSource();
+        var progress = new Progress<FumoProgressUpdate>(update =>
+        {
+            _ = InvokeAsync(async () =>
+            {
+                if (update.StepIndex > 0)
+                {
+                    _currentStep = Math.Max(_currentStep, update.StepIndex);
+                }
+
+                if (!string.IsNullOrWhiteSpace(update.StepTitle))
+                {
+                    _currentStepTitle = update.StepTitle;
+                }
+
+                if (update.LogEntry != null)
+                {
+                    _logs.Add(new TransactionLogItem(update.LogEntry));
+                }
+
+                StateHasChanged();
+                try
+                {
+                    await JsRuntime.InvokeVoidAsync("fumoHelpers.scrollToBottom", "fumo-log-box");
+                }
+                catch
+                {
+                    // Ignore disconnect during scroll
+                }
+            });
+        });
+
+        try
+        {
+            var options = Parameter.ToWorkflowOptions();
+            _result = await ScraperService.RunWorkflowAsync(options, progress, _cts.Token);
+            if (_result.Success && _result.Firmware != null)
+            {
+                _currentStep = 5;
+                _pendingDownload = ScraperService.RegisterDownload(
+                    options.Device.Model,
+                    _result.BaseFirmwareUsed,
+                    _result.Firmware);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logs.Add(new TransactionLogItem(new FumoLogEntry(
+                DateTimeOffset.UtcNow, Log.Severity.ERR, "UI", $"Erro inesperado: {ex.Message}")));
+        }
+        finally
+        {
+            _isRunning = false;
+            StateHasChanged();
+        }
+    }
+
+    private void Cancel()
+    {
+        _cts?.Cancel();
+    }
+
+    private async Task GoBack()
+    {
+        _cts?.Cancel();
+        await OnBack.InvokeAsync();
+    }
+
+    private Color GetStepColor(int stepNum)
+    {
+        if (_result?.Success == true) return Color.Success;
+        if (_result != null && !_result.Success && stepNum == _currentStep) return Color.Error;
+        if (stepNum < _currentStep) return Color.Success;
+        if (stepNum == _currentStep && _isRunning) return Color.Primary;
+        return Color.Default;
+    }
+
+    private static string GetSeverityClass(Log.Severity sev) => sev switch
+    {
+        Log.Severity.INF => "fumo-log-inf",
+        Log.Severity.WRN => "fumo-log-wrn",
+        Log.Severity.ERR => "fumo-log-err",
+        _ => "fumo-log-dbg"
+    };
+
+    private static string FormatOutcomeTitle(FumoOutcome outcome) => outcome switch
+    {
+        FumoOutcome.UpToDate_260 => "Sem atualização disponível (SvcState 260)",
+        FumoOutcome.NoSuitableFirmware_220 => "Nenhum delta compatível encontrado (SvcState 220)",
+        FumoOutcome.AuthFailed => "Falha na autenticação OMA-DM",
+        FumoOutcome.SessionAborted => "Sessão encerrada pelo servidor Samsung",
+        FumoOutcome.NoPackageUrl => "PkgURL não retornado",
+        FumoOutcome.DescriptorFailed => "Falha ao ler Download Descriptor XML",
+        FumoOutcome.Cancelled => "Consulta cancelada",
+        _ => "Falha na consulta FOTA"
+    };
+
+    private async Task CopyAsync(string text, string label)
+    {
+        var ok = await JsRuntime.InvokeAsync<bool>("fumoHelpers.copyText", text);
+        Snackbar.Add(ok ? $"{label} copiado para a área de transferência." : $"Não foi possível copiar {label}.",
+            ok ? Severity.Success : Severity.Warning);
+    }
+
+    private async Task CopyLogsAsync()
+    {
+        var lines = _logs.Select(l =>
+        {
+            var msg = _redactLogs ? Parameter.RedactSensitive(l.Message) : l.Message;
+            return $"[{l.Timestamp.ToLocalTime():HH:mm:ss}] [{l.Severity}] [{l.Stage}] {msg}";
+        });
+        await CopyAsync(string.Join(Environment.NewLine, lines), "Log");
+    }
+
+    public void Dispose()
+    {
+        _cts?.Cancel();
+        _cts?.Dispose();
+    }
+}

@@ -1,0 +1,202 @@
+@page "/versions"
+@inject FumoScraperService ScraperService
+@inject NavigationManager Navigation
+@inject ISnackbar Snackbar
+
+<PageTitle>Versões FOTA (version.xml) — SamsungFumoScraper</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="mt-6">
+    <MudStack Spacing="2" Class="mb-5">
+        <MudText Typo="Typo.h4" Class="font-weight-bold">Explorador de Versões FOTA (<code>version.xml</code>)</MudText>
+        <MudText Typo="Typo.body1" Color="Color.Secondary">
+            Consulte diretamente o servidor público da Samsung (<code>fota-cloud-dn.ospserver.net</code>) para descobrir a última versão liberada, quantidade de saltos (<code>rcount</code>) e tamanho estimado do pacote delta (<code>fwsize</code>) — sem precisar de IMEI ou Serial.
+        </MudText>
+    </MudStack>
+
+    <MudPaper Elevation="1" Outlined="true" Class="pa-5 mb-5">
+        <MudGrid Spacing="2" Class="align-center">
+            <MudItem xs="12" sm="5" md="4">
+                <MudTextField T="string"
+                              @bind-Value="_model"
+                              Label="Modelo"
+                              Placeholder="Ex: SM-S711B"
+                              Variant="Variant.Outlined"
+                              Immediate="true" />
+            </MudItem>
+            <MudItem xs="12" sm="4" md="3">
+                <MudTextField T="string"
+                              @bind-Value="_csc"
+                              Label="CSC / Região"
+                              Placeholder="ZTO"
+                              Variant="Variant.Outlined"
+                              Immediate="true"
+                              MaxLength="5" />
+            </MudItem>
+            <MudItem xs="12" sm="3" md="5">
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Primary"
+                           Size="Size.Large"
+                           StartIcon="@Icons.Material.Rounded.Search"
+                           Disabled="_loading || string.IsNullOrWhiteSpace(_model) || string.IsNullOrWhiteSpace(_csc)"
+                           OnClick="LookupAsync">
+                    @if (_loading)
+                    {
+                        <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" />
+                        <span>Consultando...</span>
+                    }
+                    else
+                    {
+                        <span>Consultar version.xml</span>
+                    }
+                </MudButton>
+            </MudItem>
+        </MudGrid>
+
+        <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="1" Class="mt-3">
+            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mr-1">Regiões rápidas:</MudText>
+            @foreach (var region in QuickRegions)
+            {
+                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Secondary" OnClick="@(() => _csc = region)">
+                    @region
+                </MudChip>
+            }
+        </MudStack>
+    </MudPaper>
+
+    @if (!string.IsNullOrWhiteSpace(_error))
+    {
+        <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Class="mb-5">
+            @_error
+        </MudAlert>
+    }
+
+    @if (_info != null)
+    {
+        <MudPaper Elevation="1" Outlined="true" Class="pa-4 mb-5">
+            <MudGrid Spacing="2">
+                <MudItem xs="12" md="6">
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">Última versão pública</MudText>
+                    <MudText Typo="Typo.h6" Class="fumo-mono font-weight-bold">@(_info.LatestVersion ?? "N/A")</MudText>
+                </MudItem>
+                <MudItem xs="6" md="3">
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">Android OS</MudText>
+                    <MudText Typo="Typo.h6" Class="font-weight-bold">@(_info.LatestOsVersion ?? "N/A")</MudText>
+                </MudItem>
+                <MudItem xs="6" md="3">
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">Caminhos de delta listados</MudText>
+                    <MudText Typo="Typo.h6" Class="font-weight-bold">@_info.UpgradePaths.Count</MudText>
+                </MudItem>
+            </MudGrid>
+        </MudPaper>
+
+        <MudTable T="UpgradePathEntry"
+                  Items="_info.UpgradePaths"
+                  Hover="true"
+                  Striped="true"
+                  Dense="true"
+                  Elevation="1"
+                  Outlined="true"
+                  Filter="new Func<UpgradePathEntry, bool>(FilterEntry)">
+            <ToolBarContent>
+                <MudText Typo="Typo.h6">Builds com caminho de upgrade disponível</MudText>
+                <MudSpacer />
+                <MudTextField T="string"
+                              @bind-Value="_search"
+                              Placeholder="Filtrar build..."
+                              Adornment="Adornment.Start"
+                              AdornmentIcon="@Icons.Material.Rounded.Search"
+                              IconSize="Size.Medium"
+                              Immediate="true"
+                              Class="mt-0" />
+            </ToolBarContent>
+            <HeaderContent>
+                <MudTh><MudTableSortLabel SortBy="new Func<UpgradePathEntry, object>(x => x.FirmwareVersion)">Firmware Base (AP/CSC/CP)</MudTableSortLabel></MudTh>
+                <MudTh><MudTableSortLabel InitialDirection="SortDirection.Ascending" SortBy="new Func<UpgradePathEntry, object>(x => x.RebootCount ?? int.MaxValue)">Saltos (rcount)</MudTableSortLabel></MudTh>
+                <MudTh><MudTableSortLabel SortBy="new Func<UpgradePathEntry, object>(x => x.FirmwareSize ?? long.MaxValue)">Tamanho Estimado</MudTableSortLabel></MudTh>
+                <MudTh>Ação</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Firmware Base" Class="fumo-mono">@context.FirmwareVersion</MudTd>
+                <MudTd DataLabel="Saltos">
+                    @if (context.RebootCount == 1)
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Filled">1 (direto)</MudChip>
+                    }
+                    else if (context.RebootCount.HasValue)
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="Color.Default" Variant="Variant.Outlined">@context.RebootCount.Value</MudChip>
+                    }
+                    else
+                    {
+                        <span>—</span>
+                    }
+                </MudTd>
+                <MudTd DataLabel="Tamanho">
+                    @(context.FirmwareSize.HasValue ? DeviceUtils.FormatBytes(context.FirmwareSize.Value) : "N/A")
+                </MudTd>
+                <MudTd DataLabel="Ação">
+                    <MudButton Variant="Variant.Text"
+                               Color="Color.Primary"
+                               Size="Size.Small"
+                               EndIcon="@Icons.Material.Rounded.ArrowForward"
+                               OnClick="@(() => UseInDownloader(context.FirmwareVersion))">
+                        Usar no Downloader OTA
+                    </MudButton>
+                </MudTd>
+            </RowTemplate>
+            <PagerContent>
+                <MudTablePager PageSizeOptions="new int[] { 15, 30, 50, 100 }" />
+            </PagerContent>
+        </MudTable>
+    }
+</MudContainer>
+
+@code {
+    private static readonly string[] QuickRegions = { "ZTO", "EUX", "INS", "XAA", "KOO", "THL" };
+
+    private string _model = "SM-S711B";
+    private string _csc = "ZTO";
+    private string _search = string.Empty;
+    private bool _loading;
+    private string? _error;
+    private PollingVersionInfo? _info;
+
+    private async Task LookupAsync()
+    {
+        _loading = true;
+        _error = null;
+        _info = null;
+
+        try
+        {
+            _info = await ScraperService.FetchVersionInfoAsync(_model, _csc);
+            Snackbar.Add($"Consulta concluída: {_info.UpgradePaths.Count} caminho(s) encontrado(s).", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            _error = $"Falha ao consultar version.xml para {_model.Trim().ToUpperInvariant()} ({_csc.Trim().ToUpperInvariant()}): {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private bool FilterEntry(UpgradePathEntry entry)
+    {
+        if (string.IsNullOrWhiteSpace(_search))
+        {
+            return true;
+        }
+
+        return entry.FirmwareVersion.Contains(_search, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void UseInDownloader(string firmwareVersion)
+    {
+        var model = Uri.EscapeDataString((_info?.Model ?? _model).Trim().ToUpperInvariant());
+        var csc = Uri.EscapeDataString((_info?.CustomerCode ?? _csc).Trim().ToUpperInvariant());
+        var fw = Uri.EscapeDataString(firmwareVersion);
+        Navigation.NavigateTo($"/?model={model}&csc={csc}&firmware={fw}");
+    }
+}

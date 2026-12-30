@@ -1,50 +1,64 @@
-@import url('open-iconic/font/css/open-iconic-bootstrap.min.css');
-
 html, body {
-    font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+    font-family: 'Inter', 'Roboto', Helvetica, Arial, sans-serif;
+    margin: 0;
+    padding: 0;
 }
 
-a, .btn-link {
-    color: #0366d6;
+.fumo-log-console {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    max-height: 360px;
+    overflow-y: auto;
+    padding: 14px 16px;
+    border-radius: 8px;
+    background-color: #090D16;
+    color: #D8E2F2;
+    border: 1px solid rgba(148, 163, 184, 0.2);
 }
 
-.btn-primary {
-    color: #fff;
-    background-color: #1b6ec2;
-    border-color: #1861ac;
+.fumo-log-line {
+    white-space: pre-wrap;
+    word-break: break-word;
+    margin-bottom: 3px;
 }
 
-.content {
-    padding-top: 1.1rem;
+.fumo-log-time {
+    color: #64748B;
 }
 
-.valid.modified:not([type=checkbox]) {
-    outline: 1px solid #26b050;
+.fumo-log-inf {
+    color: #38BDF8;
 }
 
-.invalid {
-    outline: 1px solid red;
+.fumo-log-wrn {
+    color: #FBBF24;
 }
 
-.validation-message {
-    color: red;
+.fumo-log-err {
+    color: #F87171;
 }
 
-#blazor-error-ui {
-    background: lightyellow;
-    bottom: 0;
-    box-shadow: 0 -1px 2px rgba(0, 0, 0, 0.2);
-    display: none;
-    left: 0;
-    padding: 0.6rem 1.25rem 0.7rem 1.25rem;
-    position: fixed;
-    width: 100%;
-    z-index: 1000;
+.fumo-log-dbg, .fumo-log-vrb {
+    color: #94A3B8;
 }
 
-    #blazor-error-ui .dismiss {
-        cursor: pointer;
-        position: absolute;
-        right: 0.75rem;
-        top: 0.5rem;
-    }
+.fumo-changelog {
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-height: 320px;
+    overflow-y: auto;
+    font-size: 0.9rem;
+    line-height: 1.55;
+    padding: 14px;
+    border-radius: 8px;
+    border: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+.fumo-mono {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.font-weight-bold {
+    font-weight: 600;
+}
